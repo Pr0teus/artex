@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  BrainIcon,
   CheckIcon,
   ChevronDown,
   ChevronRight,
@@ -22,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ApprovalDetail } from "@/components/approval-records";
+import { ScreenshotThumbs, type Shot } from "@/components/screenshot-gallery";
 import type { Activity, InterceptPending } from "@/lib/types";
 
 // ---- per-agent lane color (planner + work#1/#2/#3 …) ---------------------------
@@ -82,6 +84,7 @@ type Group =
   | { type: "round"; key: number; label: string }
   | { type: "tool"; key: number; worker: string; use?: Activity; result?: Activity }
   | { type: "msg"; key: number; worker: string; steps: Activity[] }
+  | { type: "thinking"; key: number; worker: string; step: Activity }
   | { type: "intercept"; key: number; step: Activity };
 
 function groupSteps(steps: Activity[], chat: boolean): Group[] {
@@ -104,7 +107,7 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
       continue;
     }
     // In a chat (main agent) the assistant's text/result IS the answer — render it
-    // full (markdown), never collapsed. thinking still folds into a compact block.
+    // full (markdown), never collapsed. thinking gets its own ThinkingBlock below.
     if (s.kind === "result" || (chat && s.kind === "text")) {
       out.push({ type: "answer", key: s.seq, step: s });
       continue;
@@ -120,6 +123,11 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
       const g = s.tool_use_id ? byToolId.get(s.tool_use_id) : undefined;
       if (g && !g.result) g.result = s;
       else out.push({ type: "tool", key: s.seq, worker: s.worker, result: s }); // orphan result
+      continue;
+    }
+    if (s.kind === "thinking") {
+      // reasoning gets its own visible block (not folded into the message row)
+      out.push({ type: "thinking", key: s.seq, worker: s.worker, step: s });
       continue;
     }
     const last = out[out.length - 1];
@@ -454,6 +462,14 @@ function ToolBlock({
     setOpen((o) => !o);
   }
 
+  const shots: Shot[] = (result?.metadata?.screenshots ?? []).map((path) => ({
+    path,
+    worker: group.worker,
+    ts: result?.ts,
+    tool: toolName,
+    seq: result?.seq,
+  }));
+
   return (
     <section
       ref={targetRef}
@@ -470,6 +486,7 @@ function ToolBlock({
         {cmd && <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{cmd}</span>}
         <span className={"ml-auto shrink-0 font-medium " + statusTone}>{statusText}</span>
       </button>
+      {shots.length > 0 && <ScreenshotThumbs shots={shots} className="ml-7 mb-1" />}
       {open && (
         <pre className="ml-7 mb-1 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">
           {detail ?? "Loading…"}
@@ -481,6 +498,56 @@ function ToolBlock({
 
 // MessageBlock renders a coalesced agent message (merged streaming text/thinking/
 // result fragments into one block) so the conversation reads as messages, not rows.
+// ThinkingBlock shows a model's reasoning in the open: the first lines are always
+// visible, and a click loads the full thinking text.
+function ThinkingBlock({
+  group,
+  getDetail,
+  showWorker,
+}: {
+  group: Extract<Group, { type: "thinking" }>;
+  getDetail: (seq: number) => Promise<string>;
+  showWorker?: boolean;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [full, setFull] = React.useState<string | null>(null);
+  const { step } = group;
+  React.useEffect(() => {
+    if (!open || full !== null) return;
+    let live = true;
+    getDetail(step.seq)
+      .then((d) => live && setFull(d || step.summary))
+      .catch(() => live && setFull(step.summary));
+    return () => {
+      live = false;
+    };
+  }, [open, full, getDetail, step.seq, step.summary]);
+
+  return (
+    <div className="text-xs">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex w-full items-start gap-2 py-1 text-left hover:bg-muted/40"
+      >
+        <span className="mt-0.5 text-muted-foreground">
+          {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+        </span>
+        <BrainIcon className="mt-0.5 size-3.5 shrink-0 text-violet-600 dark:text-violet-400" aria-hidden />
+        {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
+        <span className="shrink-0 font-medium text-violet-600 dark:text-violet-400">Thinking</span>
+        {!open && <span className="line-clamp-2 min-w-0 flex-1 text-muted-foreground italic">{step.summary}</span>}
+      </button>
+      {open && (
+        <div className="ml-7 mb-1 max-h-96 overflow-auto whitespace-pre-wrap rounded border-l-2 border-violet-500/40 bg-violet-500/5 px-3 py-2 text-[12px] leading-relaxed text-muted-foreground">
+          {full ?? "Loading…"}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function MessageBlock({
   group,
   getDetail,
@@ -495,8 +562,7 @@ function MessageBlock({
   // like ToolBlock: keyed by the group's step seqs so streamed steps arriving
   // after an early expand re-fetch instead of being cached out.
   const loadedKey = React.useRef<string | null>(null);
-  const speak = group.steps.filter((s) => s.kind !== "thinking");
-  const hasThinking = group.steps.some((s) => s.kind === "thinking");
+  const speak = group.steps.filter((s) => s.kind !== "thinking"); // thinking has its own block now
   const isError = group.steps.some((s) => s.is_error);
   const body = (speak.length ? speak : group.steps).map((s) => s.summary).join("  ") || "…";
   const Icon = isError ? Flag : MessageSquare;
@@ -536,7 +602,6 @@ function MessageBlock({
         {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
         <span className={"min-w-0 flex-1 truncate " + tone}>
           {body}
-          {hasThinking && <span className="ml-1 text-[10px] text-muted-foreground">· includes thinking</span>}
         </span>
       </button>
       {open && (
@@ -729,12 +794,36 @@ function ExecView({
           />
         ) : g.type === "intercept" ? (
           <InterceptCard key={"ic" + g.key} step={g.step} getDetail={getDetail} />
+        ) : g.type === "thinking" ? (
+          <ThinkingBlock key={"th" + g.key} group={g} getDetail={getDetail} showWorker={showWorker} />
         ) : (
           <MessageBlock key={"m" + g.key} group={g} getDetail={getDetail} showWorker={showWorker} />
         ),
       )}
     </div>
   );
+}
+
+// liveStatus says what a running session is doing right now, from its last step:
+// a tool call still waiting for its result, fresh reasoning, or plain streaming.
+function liveStatus(activity: Activity[]): string {
+  const done = new Set<string>();
+  for (let i = activity.length - 1; i >= 0; i--) {
+    const a = activity[i];
+    if (a.kind === "usage") continue;
+    if (a.kind === "tool_result" && a.tool_use_id) {
+      done.add(a.tool_use_id);
+      continue;
+    }
+    if (a.kind === "tool_use") {
+      if (a.tool_use_id && done.has(a.tool_use_id)) return "Live · reading the tool output…";
+      const name = (a.tool ?? "tool").split("__").pop();
+      return `Live · running ${name}…`;
+    }
+    if (a.kind === "thinking") return "Live · thinking…";
+    break;
+  }
+  return "Live streaming…";
 }
 
 // Transcript renders a session's activity as a compact grouped execution replay:
@@ -777,7 +866,7 @@ export function Transcript({
             <span className="size-1.5 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.15s]" />
             <span className="size-1.5 animate-bounce rounded-full bg-blue-500" />
           </span>
-          Live streaming…
+          {liveStatus(activity)}
         </div>
       )}
     </div>

@@ -2227,6 +2227,12 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     }
     return { items, total: matched.length, page, size, edges, refs, assets };
   }
+  if (seg[0] === "tasks" && seg[2] === "screenshots" && seg.length === 3 && m === "GET") {
+    const items = mockActivity
+      .filter((a) => a.kind === "tool_result" && (a.metadata?.screenshots?.length ?? 0) > 0)
+      .sort((a, b) => b.seq - a.seq);
+    return { items };
+  }
   if (path === "/exploration/activity" && seg.length === 2) {
     const since = Number(q.get("since") ?? 0);
     const limit = Math.max(1, Number(q.get("limit") ?? 300));

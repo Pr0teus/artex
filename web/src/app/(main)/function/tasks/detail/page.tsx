@@ -49,11 +49,13 @@ import { InterceptTab } from "./_tabs/intercept-tab";
 import { OverviewTab } from "./_tabs/overview-tab";
 import { ReportTab } from "./_tabs/report-tab";
 import { RetestsTab } from "./_tabs/retests-tab";
+import { ScreensTab } from "./_tabs/screens-tab";
 import { SessionsTab } from "./_tabs/sessions-tab";
 import { setVisibleInterval } from "@/lib/polling";
 
 const TABS = [
   { value: "sessions", label: "Sessions" },
+  { value: "screens", label: "Screens" },
   { value: "overview", label: "Overview" },
   { value: "graph", label: "Exploration graph" },
   { value: "broadcast", label: "Broadcast" },
@@ -429,6 +431,9 @@ function TaskDetailInner() {
       <div className="flex-1 p-4 lg:p-6">
         <TabsContent value="sessions" className="mt-0">
           <SessionsTab taskId={id} taskPaused={task?.status === "paused"} />
+        </TabsContent>
+        <TabsContent value="screens" className="mt-0">
+          {tab === "screens" && <ScreensTab taskId={id} />}
         </TabsContent>
         <TabsContent value="overview" className="mt-0">
           <OverviewTab taskId={id} />

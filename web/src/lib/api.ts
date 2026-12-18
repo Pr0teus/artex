@@ -260,6 +260,14 @@ function interceptPageQuery(page: number, size: number, filter: InterceptApprova
   return query.toString();
 }
 
+// mediaUrl is the <img src> for a screenshot path from activity metadata. The
+// server only serves images inside the work dir; the same-origin artex_token
+// cookie authenticates it. Mock mode ships its demo images under /public.
+export function mediaUrl(path: string): string {
+  if (MOCK) return path;
+  return `/api/workspace/media?path=${encodeURIComponent(path)}`;
+}
+
 export const api = {
   // Backend application version (injected via ldflags at release, default "dev").
   health: () => get<{ ok: boolean; service: string; version: string; latest_version?: string }>("/health"),
@@ -472,6 +480,11 @@ export const api = {
   deleteTaskScope: (id: string, scopeId: number) => del<{ ok: boolean }>(`/tasks/${id}/scope/${scopeId}`),
   // Intents / facts / findings of an asset within this task (for the coverage graph node drawer).
   taskAssetRefs: (id: string, assetId: number) => get<CoverageAssetRefs>(`/tasks/${id}/asset-refs?asset_id=${assetId}`),
+
+  // ---- agent screenshots ----
+  // Tool results that produced screenshots for one task, newest first.
+  taskScreenshots: (id: string, limit = 200) =>
+    get<{ items: Activity[] }>(`/tasks/${encodeURIComponent(id)}/screenshots?limit=${limit}`).then((r) => arr(r.items)),
 
   // ---- workspace file manager (workDir) ----
   workspaceList: (path = "") => get<WorkspaceListing>(`/workspace/list?path=${encodeURIComponent(path)}`),
