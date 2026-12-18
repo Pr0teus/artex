@@ -734,6 +734,7 @@ func (m *Manager) syncBrowserMCPProxy() {
 	args := stripProxyArgs(decodeStrSlice(srv.Args))
 	env := decodeStrMap(srv.Env)
 	delete(env, "NODE_EXTRA_CA_CERTS")
+	applyBrowserOutputEnv(args, env, m.dir)
 	if proxy != "" {
 		args = append(args, "--proxy-server", proxy)
 		if cert != "" {
@@ -750,6 +751,31 @@ func (m *Manager) syncBrowserMCPProxy() {
 		log.Printf("[mcp] browser MCP now has the capture proxy %s attached (CA %s)", proxy, cert)
 	} else {
 		log.Printf("[mcp] browser MCP capture proxy configuration removed")
+	}
+}
+
+// browserOutputSubdir is the workspace folder the browser MCP writes screenshots
+// and other output files into, so the UI can show them (GET /api/workspace/media).
+const browserOutputSubdir = "browser"
+
+// applyBrowserOutputEnv points the Playwright MCP's output files (screenshots,
+// PDFs, console dumps) at <workdir>/browser and makes it print absolute paths, so
+// a screenshot's tool result names a file the server can serve. A value the user
+// set by hand (env var or --output-dir / --file-paths flag) is left alone.
+func applyBrowserOutputEnv(args []string, env map[string]string, workDir string) {
+	hasFlag := func(name string) bool {
+		for _, a := range args {
+			if a == name || strings.HasPrefix(a, name+"=") {
+				return true
+			}
+		}
+		return false
+	}
+	if workDir != "" && env["PLAYWRIGHT_MCP_OUTPUT_DIR"] == "" && !hasFlag("--output-dir") {
+		env["PLAYWRIGHT_MCP_OUTPUT_DIR"] = filepath.Join(workDir, browserOutputSubdir)
+	}
+	if env["PLAYWRIGHT_MCP_FILE_PATHS"] == "" && !hasFlag("--file-paths") {
+		env["PLAYWRIGHT_MCP_FILE_PATHS"] = "absolute"
 	}
 }
 

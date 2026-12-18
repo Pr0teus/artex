@@ -668,6 +668,7 @@ export interface Activity {
   detail?: string;
   metadata?: {
     llm_transition?: LLMTransition;
+    screenshots?: string[]; // image paths a tool_result produced (browser screenshots)
   };
   source_task_id?: string;
   inherited?: boolean;
